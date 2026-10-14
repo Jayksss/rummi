@@ -6,7 +6,7 @@ type DragPayload = { ids: string[] };
 export default function RackTile({ id, label, selected, disabled, className, children, selection, onToggle, onHold, onDrop, onDragging }: {
   id: string; label: string; selected: boolean; disabled: boolean; className: string; children: ReactNode;
   selection: string[]; onToggle: () => void; onHold: () => string[];
-  onDrop: (ids: string[], target: HTMLElement | null) => void; onDragging: (value: boolean) => void;
+  onDrop: (ids: string[], target: HTMLElement | null, point: { x: number; y: number }) => void; onDragging: (value: boolean) => void;
 }) {
   const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const held = useRef(false);
@@ -30,9 +30,9 @@ export default function RackTile({ id, label, selected, disabled, className, chi
   }
   function dragEnd(event: DragEvent<HTMLButtonElement>) {
     onDragging(false);
-    const target = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('[data-rack-tile], [data-drop-zone]') ?? null;
+    const target = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('[data-rack-tile], [data-drop-zone], [data-meld-index]') ?? null;
     if (!target || !draggedIds.current.length) return;
-    onDrop(draggedIds.current, target);
+    onDrop(draggedIds.current, target, { x: event.clientX, y: event.clientY });
     draggedIds.current = [];
   }
 

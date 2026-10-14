@@ -15,7 +15,9 @@ public class GameService {
     GameService(GameRepository repository) { this.repository=repository; }
     public record View(String id,long version,int round,String status,int winner,int poolCount,
                        List<Tile> rack,List<Integer> opponentCounts,List<List<Tile>> board,boolean[] opened,List<String> logs) {}
-    public record Move(long version,List<List<String>> melds) {}
+    public record Move(long version,List<List<String>> melds,Integer targetMeld) {
+        public Move(long version,List<List<String>> melds) { this(version,melds,null); }
+    }
     View view(Game g) { return new View(g.id,g.version,g.round,g.status,g.winner,g.pool.size(),g.racks.get(0),
         g.racks.subList(1,4).stream().map(List::size).toList(),g.board,g.opened,g.logs); }
     public View create() {
@@ -38,6 +40,7 @@ public class GameService {
     public View play(String id,Move move) {
         Game g=load(id); check(g,move.version());
         require(move.melds()!=null && !move.melds().isEmpty(),"조합을 먼저 만들어 주세요.");
+        if (move.targetMeld()!=null) return attachToBoard(g,move);
         var remaining=new ArrayList<>(g.racks.get(0)); var submitted=new ArrayList<List<Tile>>(); int points=0;
         for(var ids:move.melds()) {
             require(ids!=null && ids.size()>=3 && ids.size()<=13,"조합은 3~13개의 타일이어야 해요.");
@@ -51,6 +54,33 @@ public class GameService {
         require(g.opened[0] || points>=30,"첫 등록은 조합의 합계가 30점 이상이어야 해요.");
         g.opened[0]=true; g.racks.set(0,remaining); g.board.addAll(submitted); g.passes=0;
         g.log("나 · "+submitted.size()+"개 조합, "+points+"점 등록");
+        if(remaining.isEmpty()) finish(g,0); else bots(g);
+        return save(g);
+    }
+    private View attachToBoard(Game g, Move move) {
+        require(g.opened[0],"첫 등록 30점을 완료한 뒤 판의 조합에 타일을 붙일 수 있어요.");
+        int index=move.targetMeld();
+        require(index>=0 && index<g.board.size(),"붙일 판의 조합을 찾지 못했어요.");
+        var ids=move.melds().stream().filter(Objects::nonNull).flatMap(Collection::stream).toList();
+        var existing=g.board.get(index);
+        var existingIds=existing.stream().map(Tile::id).collect(java.util.stream.Collectors.toSet());
+        require(ids.size()==new HashSet<>(ids).size(),"중복된 타일은 조합에 넣을 수 없어요.");
+        require(ids.containsAll(existingIds),"판에 놓인 타일은 모두 조합에 남아 있어야 해요.");
+        require(ids.size()>existingIds.size(),"붙일 타일을 선택해 주세요.");
+        var remaining=new ArrayList<>(g.racks.get(0));
+        var meld=new ArrayList<Tile>(); int added=0;
+        for(String tileId:ids) {
+            var boardTile=existing.stream().filter(t->t.id().equals(tileId)).findFirst();
+            if(boardTile.isPresent()) meld.add(boardTile.get());
+            else {
+                var tile=remaining.stream().filter(t->t.id().equals(tileId)).findFirst()
+                    .orElseThrow(()->new ResponseStatusException(HttpStatus.BAD_REQUEST,"보유하지 않거나 중복된 타일이에요."));
+                remaining.remove(tile); meld.add(tile); added++;
+            }
+        }
+        require(Rules.score(meld)>=0,"선택한 타일을 이 조합에 붙일 수 없어요.");
+        g.racks.set(0,remaining); g.board.set(index,meld); g.passes=0;
+        g.log("나 · 판의 조합에 "+added+"개 타일 추가");
         if(remaining.isEmpty()) finish(g,0); else bots(g);
         return save(g);
     }
